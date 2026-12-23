@@ -30,31 +30,32 @@ if (fs.existsSync(clientDistDir)) {
 }
 
 async function start() {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  });
+
   if (!MONGODB_URI) {
     console.warn(
       "WARNING: MONGODB_URI is not set in server/.env. API will start, but database endpoints will return 503 until configured."
     );
-  } else {
-    try {
-      await mongoose.connect(MONGODB_URI);
-      console.log("Connected to MongoDB");
-      await recoverStuckJobs().catch((err) =>
-        console.error("Stuck job recovery error:", err.message)
-      );
-      await cleanupExpiredTranscripts().catch(() => {});
-      setInterval(() => {
-        cleanupExpiredTranscripts().catch((err) =>
-          console.error("Cleanup interval error:", err.message)
-        );
-      }, 60 * 1000);
-    } catch (err) {
-      console.error("MongoDB connection error:", err.message);
-    }
+    return;
   }
 
-  app.listen(PORT, () => {
-    console.log(`Server listening on http://localhost:${PORT}`);
-  });
+  try {
+    await mongoose.connect(MONGODB_URI);
+    console.log("Connected to MongoDB");
+    await recoverStuckJobs().catch((err) =>
+      console.error("Stuck job recovery error:", err.message)
+    );
+    await cleanupExpiredTranscripts().catch(() => {});
+    setInterval(() => {
+      cleanupExpiredTranscripts().catch((err) =>
+        console.error("Cleanup interval error:", err.message)
+      );
+    }, 60 * 1000);
+  } catch (err) {
+    console.error("MongoDB connection error:", err.message);
+  }
 }
 
 start();

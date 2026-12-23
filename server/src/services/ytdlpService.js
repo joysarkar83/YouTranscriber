@@ -39,12 +39,18 @@ export function classifyYtDlpError(message = "") {
   return message;
 }
 
+let cachedYtDlpHealth = null;
+
 export async function getYtDlpHealth() {
+  if (cachedYtDlpHealth?.available) {
+    return cachedYtDlpHealth;
+  }
   try {
     const { stdout } = await execFileAsync(getYtDlpBin(), ["--version"], {
       timeout: 5000
     });
-    return { available: true, version: stdout.trim() };
+    cachedYtDlpHealth = { available: true, version: stdout.trim() };
+    return cachedYtDlpHealth;
   } catch (err) {
     return { available: false, version: "", error: err.message };
   }
