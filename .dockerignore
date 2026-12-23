@@ -1,0 +1,12 @@
+.git
+node_modules
+**/node_modules
+client/dist
+.env
+.env.*
+server/.env
+server/.env.*
+!server/.env.example
+*.log
+.DS_Store
+Thumbs.db
