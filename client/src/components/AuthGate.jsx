@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -32,7 +32,7 @@ const SAMPLE_IDE = `# Lecture 04: Distributed Consensus
 Each node starts as a follower and waits for a randomized election timeout
 before campaigning for leadership across the quorum.`;
 
-export default function AuthGate({ dbConnected, onAuthenticated }) {
+export default function AuthGate({ dbConnected, googleClientId, onAuthenticated }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [mode, setMode] = useState("login");
   const [name, setName] = useState("");
@@ -41,6 +41,61 @@ export default function AuthGate({ dbConnected, onAuthenticated }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copiedIde, setCopiedIde] = useState(false);
+  const googleBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (!modalOpen || !googleClientId || !dbConnected) return;
+
+    let cancelled = false;
+    const renderGoogleButton = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleBtnRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (response) => {
+          if (!response?.credential) return;
+          setError("");
+          setLoading(true);
+          try {
+            const data = await api.googleLogin(response.credential);
+            setToken(data.token);
+            onAuthenticated(data.user);
+          } catch (err) {
+            setError(err.message);
+          } finally {
+            setLoading(false);
+          }
+        }
+      });
+      googleBtnRef.current.innerHTML = "";
+      window.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: "filled_black",
+        size: "large",
+        shape: "pill",
+        width: 374,
+        text: "continue_with"
+      });
+    };
+
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+    } else {
+      const existingScript = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (existingScript) {
+        existingScript.addEventListener("load", renderGoogleButton);
+      } else {
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = renderGoogleButton;
+        document.head.appendChild(script);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [modalOpen, googleClientId, dbConnected, onAuthenticated]);
 
   const openAuth = (nextMode) => {
     setMode(nextMode);
@@ -324,6 +379,15 @@ export default function AuthGate({ dbConnected, onAuthenticated }) {
                 <UserPlus size={14} /> Create Account
               </button>
             </div>
+
+            {googleClientId && dbConnected && (
+              <>
+                <div className="google-btn-slot" ref={googleBtnRef} />
+                <div className="auth-divider">
+                  <span className="mono-label">or continue with email</span>
+                </div>
+              </>
+            )}
 
             <form onSubmit={handleSubmit} className="vanta-form">
               {mode === "register" && (

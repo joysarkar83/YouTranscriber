@@ -65,6 +65,8 @@ export const api = {
     request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   login: (payload) =>
     request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  googleLogin: (credential) =>
+    request("/auth/google", { method: "POST", body: JSON.stringify({ credential }) }),
   me: () => request("/auth/me"),
 
   discover: (url, mode) =>

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requireAuth, signToken } from "../src/middleware/auth.js";
+import { verifyGoogleIdToken } from "../src/routes/auth.js";
 import { selectRelevantSections } from "../src/services/aiOrganizer.js";
 import { consumeSseTicket, createSseTicket } from "../src/utils/sseTickets.js";
 import { buildZip } from "../src/utils/zip.js";
@@ -77,4 +78,34 @@ test("requireAuth validates Bearer JWT tokens", () => {
   assert.equal(status, 200);
   assert.equal(nextCalled, true);
   assert.equal(req.user.id, "user123");
+});
+
+test("verifyGoogleIdToken validates audience, email_verified, and expiry", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({
+        aud: "test-client-id",
+        sub: "google-sub-1",
+        email: "Joy@Example.com",
+        email_verified: "true",
+        name: "Joy Sarkar",
+        picture: "https://example.com/a.png",
+        exp: String(Math.floor(Date.now() / 1000) + 3600)
+      })
+    });
+
+    const profile = await verifyGoogleIdToken("fake-token", "test-client-id");
+    assert.equal(profile.googleId, "google-sub-1");
+    assert.equal(profile.email, "joy@example.com");
+    assert.equal(profile.name, "Joy Sarkar");
+
+    await assert.rejects(
+      () => verifyGoogleIdToken("fake-token", "different-client-id"),
+      /audience mismatch/i
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

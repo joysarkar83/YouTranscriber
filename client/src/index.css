@@ -1617,3 +1617,24 @@ body {
   border-radius: 9999px;
   animation: spin 0.9s linear infinite;
 }
+
+.google-btn-slot {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}

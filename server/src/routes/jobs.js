@@ -80,6 +80,7 @@ router.get("/health", async (_req, res) => {
     ok: true,
     dbConnected: mongoose.connection.readyState === 1,
     aiConfigured: isAiConfigured(),
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
     ytdlp
   });
 });

@@ -401,7 +401,13 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthGate dbConnected={health.dbConnected} onAuthenticated={(u) => setUser(u)} />;
+    return (
+      <AuthGate
+        dbConnected={health.dbConnected}
+        googleClientId={health.googleClientId}
+        onAuthenticated={(u) => setUser(u)}
+      />
+    );
   }
 
   return (
