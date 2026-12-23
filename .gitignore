@@ -11,6 +11,7 @@ build/
 .env.*
 !.env.example
 .atlas-credentials.env
+.oauth.secrets.json
 
 # Logs & OS files
 *.log

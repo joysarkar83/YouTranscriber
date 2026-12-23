@@ -11,3 +11,4 @@ server/.env.*
 .DS_Store
 Thumbs.db
 .atlas-credentials.env
+.oauth.secrets.json
