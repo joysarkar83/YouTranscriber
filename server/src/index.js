@@ -1,5 +1,5 @@
-import "dotenv/config";
 import cors from "cors";
+import dotenv from "dotenv";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,6 +10,7 @@ import jobsRouter from "./routes/jobs.js";
 import { cleanupExpiredTranscripts, recoverStuckJobs } from "./services/jobRunner.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
 const clientDistDir = path.resolve(__dirname, "../../client/dist");
 
 const app = express();
