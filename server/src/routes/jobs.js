@@ -6,6 +6,7 @@ import { Job } from "../models/Job.js";
 import { LinkLog } from "../models/LinkLog.js";
 import { Transcript } from "../models/Transcript.js";
 import { answerQuestionOverTranscript, isAiConfigured } from "../services/aiOrganizer.js";
+import { isEmailConfigured } from "../services/emailService.js";
 import {
   cleanupExpiredTranscripts,
   isJobRunning,
@@ -80,6 +81,7 @@ router.get("/health", async (_req, res) => {
     ok: true,
     dbConnected: mongoose.connection.readyState === 1,
     aiConfigured: isAiConfigured(),
+    emailConfigured: isEmailConfigured(),
     googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
     ytdlp
   });

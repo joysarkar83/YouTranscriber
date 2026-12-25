@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requireAuth, signToken } from "../src/middleware/auth.js";
-import { verifyGoogleIdToken } from "../src/routes/auth.js";
+import { generateNumericOtp, verifyGoogleIdToken } from "../src/routes/auth.js";
 import { selectRelevantSections } from "../src/services/aiOrganizer.js";
 import { consumeSseTicket, createSseTicket } from "../src/utils/sseTickets.js";
 import { buildZip } from "../src/utils/zip.js";
@@ -107,5 +107,12 @@ test("verifyGoogleIdToken validates audience, email_verified, and expiry", async
     );
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("generateNumericOtp returns a 6-digit numeric string", () => {
+  for (let i = 0; i < 20; i++) {
+    const otp = generateNumericOtp();
+    assert.match(otp, /^\d{6}$/);
   }
 });

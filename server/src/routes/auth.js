@@ -1,10 +1,22 @@
 import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
 import { Router } from "express";
 import mongoose from "mongoose";
 import { requireAuth, signToken } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
+import { EmailOtp } from "../models/EmailOtp.js";
 import { User } from "../models/User.js";
+import { sendOtpEmail } from "../services/emailService.js";
 
 const router = Router();
+const otpLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  message: "Too many verification attempts. Please wait a few minutes."
+});
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
 
 function ensureDb(res) {
   if (mongoose.connection.readyState !== 1) {
@@ -14,6 +26,29 @@ function ensureDb(res) {
     return false;
   }
   return true;
+}
+
+export function generateNumericOtp() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+async function issueEmailOtp(user) {
+  const otp = generateNumericOtp();
+  const otpHash = await bcrypt.hash(otp, 10);
+  await EmailOtp.deleteMany({ email: user.email });
+  await EmailOtp.create({
+    email: user.email,
+    otpHash,
+    attempts: 0,
+    expiresAt: new Date(Date.now() + OTP_TTL_MS)
+  });
+  const delivery = await sendOtpEmail({
+    to: user.email,
+    name: user.name,
+    otp,
+    expiresMinutes: 10
+  });
+  return { otp, delivery };
 }
 
 export async function verifyGoogleIdToken(credential, expectedClientId) {
@@ -51,7 +86,7 @@ export async function verifyGoogleIdToken(credential, expectedClientId) {
   };
 }
 
-router.post("/register", async (req, res) => {
+router.post("/register", otpLimiter, async (req, res) => {
   if (!ensureDb(res)) return;
   try {
     const { name, email, password } = req.body || {};
@@ -64,24 +99,114 @@ router.post("/register", async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
     const existing = await User.findOne({ email: normalizedEmail });
-    if (existing) {
+    if (existing && existing.emailVerified) {
       return res.status(409).json({ error: "An account with this email already exists." });
     }
 
     const passwordHash = await bcrypt.hash(String(password), 10);
-    const user = await User.create({
-      name: name.trim(),
-      email: normalizedEmail,
-      passwordHash
-    });
+    let user;
+    if (existing && !existing.emailVerified) {
+      existing.name = name.trim();
+      existing.passwordHash = passwordHash;
+      user = await existing.save();
+    } else {
+      user = await User.create({
+        name: name.trim(),
+        email: normalizedEmail,
+        passwordHash,
+        emailVerified: false
+      });
+    }
 
-    const token = signToken(user);
+    const { otp, delivery } = await issueEmailOtp(user);
     return res.status(201).json({
-      token,
-      user: { id: user._id, name: user.name, email: user.email, avatar: user.avatar }
+      requiresVerification: true,
+      email: user.email,
+      message: delivery.devMode
+        ? "SMTP not configured: check server logs (or devOtp) for your code."
+        : "Verification code sent to your email.",
+      ...(delivery.devMode ? { devOtp: otp } : {})
     });
   } catch (err) {
     return res.status(500).json({ error: err.message || "Registration failed." });
+  }
+});
+
+router.post("/verify-otp", otpLimiter, async (req, res) => {
+  if (!ensureDb(res)) return;
+  try {
+    const { email, otp } = req.body || {};
+    if (!email?.trim() || !otp?.trim()) {
+      return res.status(400).json({ error: "Email and verification code are required." });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const record = await EmailOtp.findOne({ email: normalizedEmail });
+    if (!record || record.expiresAt <= new Date()) {
+      return res.status(400).json({ error: "Verification code expired. Please request a new one." });
+    }
+
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      await EmailOtp.deleteMany({ email: normalizedEmail });
+      return res.status(429).json({
+        error: "Too many incorrect attempts. Please request a new verification code."
+      });
+    }
+
+    const valid = await bcrypt.compare(String(otp).trim(), record.otpHash);
+    if (!valid) {
+      record.attempts += 1;
+      await record.save();
+      return res.status(400).json({ error: "Invalid verification code." });
+    }
+
+    await EmailOtp.deleteMany({ email: normalizedEmail });
+    const user = await User.findOneAndUpdate(
+      { email: normalizedEmail },
+      { $set: { emailVerified: true } },
+      { new: true }
+    );
+    if (!user) {
+      return res.status(404).json({ error: "Account not found." });
+    }
+
+    const token = signToken(user);
+    return res.json({
+      token,
+      user: { id: user._id, name: user.name, email: user.email, avatar: user.avatar || "" }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || "Verification failed." });
+  }
+});
+
+router.post("/resend-otp", otpLimiter, async (req, res) => {
+  if (!ensureDb(res)) return;
+  try {
+    const { email } = req.body || {};
+    if (!email?.trim()) {
+      return res.status(400).json({ error: "Email is required." });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user) {
+      return res.status(404).json({ error: "Account not found." });
+    }
+    if (user.emailVerified) {
+      return res.status(400).json({ error: "Email is already verified. Please log in." });
+    }
+
+    const { otp, delivery } = await issueEmailOtp(user);
+    return res.json({
+      ok: true,
+      message: delivery.devMode
+        ? "SMTP not configured: check server logs (or devOtp) for your code."
+        : "A new verification code has been sent to your email.",
+      ...(delivery.devMode ? { devOtp: otp } : {})
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || "Could not resend code." });
   }
 });
 
@@ -109,6 +234,16 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid email or password." });
     }
 
+    if (!user.emailVerified) {
+      const { otp, delivery } = await issueEmailOtp(user);
+      return res.status(403).json({
+        error: "Please verify your email with the 6-digit code we sent you.",
+        requiresVerification: true,
+        email: user.email,
+        ...(delivery.devMode ? { devOtp: otp } : {})
+      });
+    }
+
     const token = signToken(user);
     return res.json({
       token,
@@ -134,11 +269,16 @@ router.post("/google", async (req, res) => {
       user = await User.create({
         name: profile.name,
         email: profile.email,
+        emailVerified: true,
         googleId: profile.googleId,
         avatar: profile.avatar
       });
     } else {
       let dirty = false;
+      if (!user.emailVerified) {
+        user.emailVerified = true;
+        dirty = true;
+      }
       if (!user.googleId) {
         user.googleId = profile.googleId;
         dirty = true;
