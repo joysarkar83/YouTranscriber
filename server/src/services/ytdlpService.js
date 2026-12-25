@@ -28,13 +28,16 @@ function getCommonYtDlpArgs() {
 export function classifyYtDlpError(message = "") {
   const lower = String(message).toLowerCase();
   if (lower.includes("sign in to confirm") || lower.includes("not a bot")) {
-    return "YouTube bot check triggered. Configure YTDLP_COOKIES_FROM_BROWSER or YTDLP_COOKIES_FILE in server/.env.";
+    return "YouTube bot check triggered on this server IP. Add YTDLP_COOKIES_FILE in Render Secret Files.";
   }
   if (lower.includes("429") || lower.includes("too many requests")) {
     return "YouTube rate limit (HTTP 429). Wait a couple of minutes or increase YTDLP_SLEEP_INTERVAL.";
   }
-  if (lower.includes("private video") || lower.includes("video unavailable")) {
-    return "This video is private or unavailable.";
+  if (lower.includes("private video")) {
+    return "This video is private.";
+  }
+  if (lower.includes("video unavailable")) {
+    return "Video unavailable from this server IP (often geo-blocked or datacenter-restricted by YouTube; try YTDLP_COOKIES_FILE).";
   }
   return message;
 }
@@ -57,14 +60,33 @@ export async function getYtDlpHealth() {
 }
 
 async function runYtDlp(args, timeoutMs = 45000) {
+  const common = getCommonYtDlpArgs();
   try {
-    const { stdout } = await execFileAsync(getYtDlpBin(), [...getCommonYtDlpArgs(), ...args], {
+    const { stdout } = await execFileAsync(getYtDlpBin(), [...common, ...args], {
       timeout: timeoutMs,
       maxBuffer: 25 * 1024 * 1024
     });
     return stdout;
   } catch (err) {
     const msg = err.stderr?.trim() || err.message || "yt-dlp failed";
+    const lower = msg.toLowerCase();
+    // Retry once with alternate YouTube player clients when datacenter IPs get blocked/unavailable
+    if (
+      !common.includes("--cookies") &&
+      (lower.includes("unavailable") || lower.includes("not a bot") || lower.includes("sign in to confirm"))
+    ) {
+      try {
+        const { stdout } = await execFileAsync(
+          getYtDlpBin(),
+          [...common, "--extractor-args", "youtube:player_client=tv,web_embedded", ...args],
+          { timeout: timeoutMs, maxBuffer: 25 * 1024 * 1024 }
+        );
+        return stdout;
+      } catch (retryErr) {
+        const retryMsg = retryErr.stderr?.trim() || retryErr.message || msg;
+        throw new Error(classifyYtDlpError(retryMsg));
+      }
+    }
     throw new Error(classifyYtDlpError(msg));
   }
 }

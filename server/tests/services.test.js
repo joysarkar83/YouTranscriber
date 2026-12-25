@@ -30,7 +30,11 @@ test("classifyYtDlpError maps bot checks and rate limits to actionable messages"
   );
   assert.match(
     classifyYtDlpError("Private video"),
-    /private or unavailable/i
+    /private/i
+  );
+  assert.match(
+    classifyYtDlpError("Video unavailable"),
+    /unavailable/i
   );
 });
 
