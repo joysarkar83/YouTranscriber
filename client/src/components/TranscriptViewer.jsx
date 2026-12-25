@@ -30,7 +30,8 @@ export default function TranscriptViewer({
   video,
   aiConfigured,
   isPlaylist,
-  jumpStartSec
+  jumpStartSec,
+  onDownload
 }) {
   const [viewMode, setViewMode] = useState("sections");
   const [copied, setCopied] = useState(false);
@@ -188,14 +189,14 @@ export default function TranscriptViewer({
           </button>
           <button
             className="ghost-btn"
-            onClick={() => api.downloadExport(jobId, video.title, "srt", video.videoId)}
+            onClick={() => onDownload(video.title, "srt", video.videoId)}
             type="button"
           >
             <Download size={13} /> .srt
           </button>
           <button
             className="ghost-btn"
-            onClick={() => api.downloadExport(jobId, video.title, "vtt", video.videoId)}
+            onClick={() => onDownload(video.title, "vtt", video.videoId)}
             type="button"
           >
             <Download size={13} /> .vtt

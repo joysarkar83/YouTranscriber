@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { requireAuth, signToken } from "../src/middleware/auth.js";
-import { generateNumericOtp, verifyGoogleIdToken } from "../src/routes/auth.js";
+import { optionalAuth, requireAuth, signToken } from "../src/middleware/auth.js";
+import { verifyGoogleIdToken } from "../src/routes/auth.js";
 import { selectRelevantSections } from "../src/services/aiOrganizer.js";
 import { consumeSseTicket, createSseTicket } from "../src/utils/sseTickets.js";
 import { buildZip } from "../src/utils/zip.js";
@@ -19,12 +19,12 @@ test("buildZip generates valid PKZIP buffer containing all entries", () => {
 });
 
 test("SSE tickets are single-use and scoped to jobId", () => {
-  const ticket = createSseTicket({ userId: "u1", jobId: "j1", ttlMs: 5000 });
+  const ticket = createSseTicket({ ownerKey: "user:u1", jobId: "j1", ttlMs: 5000 });
   assert.equal(consumeSseTicket(ticket, "wrong-job"), null);
 
-  const fresh = createSseTicket({ userId: "u1", jobId: "j1", ttlMs: 5000 });
+  const fresh = createSseTicket({ ownerKey: "user:u1", jobId: "j1", ttlMs: 5000 });
   const session = consumeSseTicket(fresh, "j1");
-  assert.equal(session?.userId, "u1");
+  assert.equal(session?.ownerKey, "user:u1");
   // Single-use: second consume returns null
   assert.equal(consumeSseTicket(fresh, "j1"), null);
 });
@@ -110,9 +110,13 @@ test("verifyGoogleIdToken validates audience, email_verified, and expiry", async
   }
 });
 
-test("generateNumericOtp returns a 6-digit numeric string", () => {
-  for (let i = 0; i < 20; i++) {
-    const otp = generateNumericOtp();
-    assert.match(otp, /^\d{6}$/);
-  }
+test("optionalAuth sets req.guestId when unauthenticated", () => {
+  const req = { headers: { "x-guest-id": "guest-abc-123" }, ip: "127.0.0.1" };
+  let nextCalled = false;
+  optionalAuth(req, {}, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+  assert.equal(req.user, undefined);
+  assert.equal(req.guestId, "guest-abc-123");
 });

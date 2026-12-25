@@ -10,9 +10,7 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true
     },
-    passwordHash: { type: String, default: "" },
-    emailVerified: { type: Boolean, default: false },
-    googleId: { type: String, sparse: true, index: true },
+    googleId: { type: String, required: true, unique: true, index: true },
     avatar: { type: String, default: "" }
   },
   { timestamps: true }

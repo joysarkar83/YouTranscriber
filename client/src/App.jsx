@@ -71,9 +71,10 @@ function StatusDot({ status }) {
 }
 
 export default function App() {
-  const [health, setHealth] = useState({ dbConnected: true, aiConfigured: false });
+  const [health, setHealth] = useState({ dbConnected: true, aiConfigured: false, googleClientId: "" });
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [authModal, setAuthModal] = useState({ open: false, reason: "" });
 
   const [byokState, setByokState] = useState(() => getByok() || { provider: "gemini", key: "" });
   const [showByok, setShowByok] = useState(false);
@@ -145,22 +146,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user && health.dbConnected) {
+    if (!authChecking && health.dbConnected) {
       loadData();
     }
+  }, [user, authChecking, health.dbConnected]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+      if (health.dbConnected) loadData();
+    }, 30000);
+    return () => clearInterval(interval);
   }, [user, health.dbConnected]);
 
   useEffect(() => {
-    if (!user) return;
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-      loadData();
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [user]);
-
-  useEffect(() => {
-    if (!user || !activeJob?._id) return;
+    if (!activeJob?._id) return;
     if (!["pending", "processing"].includes(activeJob.status)) return;
 
     let es = null;
@@ -210,7 +210,7 @@ export default function App() {
       cancelled = true;
       es?.close();
     };
-  }, [user, activeJob?._id, activeJob?.status]);
+  }, [activeJob?._id, activeJob?.status]);
 
   const handleLogout = () => {
     setToken("");
@@ -321,12 +321,43 @@ export default function App() {
 
   const handleTogglePin = async () => {
     if (!activeJob?._id) return;
+    if (!user) {
+      setAuthModal({
+        open: true,
+        reason: "Log in with Google to save transcripts permanently on your account."
+      });
+      return;
+    }
     try {
       const updated = await api.pinJob(activeJob._id, !activeJob.pinned);
       setActiveJob(updated);
       loadData();
     } catch (err) {
-      setError(err.message);
+      if (err.status === 401) {
+        setAuthModal({ open: true, reason: err.message });
+      } else {
+        setError(err.message);
+      }
+    }
+  };
+
+  const handleDownload = async (title, format, videoId = null) => {
+    if (!activeJob?._id) return;
+    if (!user) {
+      setAuthModal({
+        open: true,
+        reason: `Log in with Google to download .${format} transcript files.`
+      });
+      return;
+    }
+    try {
+      await api.downloadExport(activeJob._id, title, format, videoId);
+    } catch (err) {
+      if (err.status === 401) {
+        setAuthModal({ open: true, reason: err.message });
+      } else {
+        setError(err.message);
+      }
     }
   };
 
@@ -400,20 +431,26 @@ export default function App() {
     );
   }
 
-  if (!user) {
-    return (
-      <AuthGate
-        dbConnected={health.dbConnected}
-        googleClientId={health.googleClientId}
-        onAuthenticated={(u) => setUser(u)}
-      />
-    );
-  }
-
   return (
     <div className="vanta-canvas workspace-mode">
       <div className="orb orb-violet" />
       <div className="orb orb-cyan" />
+
+      <AuthGate
+        open={authModal.open}
+        reason={authModal.reason}
+        dbConnected={health.dbConnected}
+        googleClientId={health.googleClientId}
+        onClose={() => setAuthModal({ open: false, reason: "" })}
+        onAuthenticated={async (u) => {
+          setUser(u);
+          setAuthModal({ open: false, reason: "" });
+          await loadData();
+          if (activeJob?._id) {
+            api.getJob(activeJob._id).then(setActiveJob).catch(() => {});
+          }
+        }}
+      />
 
       {/* Floating Glass Nav Pill */}
       <div className="nav-pill-wrap">
@@ -445,10 +482,26 @@ export default function App() {
           </div>
 
           <div className="nav-actions">
-            <span className="user-initial-pill" title={user.email}>
-              <span className="user-avatar-dot">{userInitials}</span>
-              <span>{user.name.split(" ")[0]}</span>
-            </span>
+            {user ? (
+              <span className="user-initial-pill" title={user.email}>
+                <span className="user-avatar-dot">{userInitials}</span>
+                <span>{user.name.split(" ")[0]}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="ghost-btn"
+                style={{ padding: "7px 14px" }}
+                onClick={() =>
+                  setAuthModal({
+                    open: true,
+                    reason: "Log in with Google to save or download your transcripts."
+                  })
+                }
+              >
+                Log In
+              </button>
+            )}
             <button
               type="button"
               className="nav-cta-white"
@@ -459,14 +512,16 @@ export default function App() {
               <KeyRound size={13} />
               API Key
             </button>
-            <button
-              type="button"
-              className="nav-icon-btn"
-              onClick={handleLogout}
-              title={`Logout (${user.name})`}
-            >
-              <LogOut size={14} />
-            </button>
+            {user && (
+              <button
+                type="button"
+                className="nav-icon-btn"
+                onClick={handleLogout}
+                title={`Logout (${user.name})`}
+              >
+                <LogOut size={14} />
+              </button>
+            )}
           </div>
         </nav>
       </div>
@@ -931,22 +986,14 @@ export default function App() {
                           <button
                             type="button"
                             className="ghost-btn"
-                            onClick={() =>
-                              api
-                                .downloadExport(activeJob._id, activeJob.title, "md")
-                                .catch((err) => setError(err.message))
-                            }
+                            onClick={() => handleDownload(activeJob.title, "md")}
                           >
                             <Download size={13} /> .md
                           </button>
                           <button
                             type="button"
                             className="ghost-btn"
-                            onClick={() =>
-                              api
-                                .downloadExport(activeJob._id, activeJob.title, "txt")
-                                .catch((err) => setError(err.message))
-                            }
+                            onClick={() => handleDownload(activeJob.title, "txt")}
                           >
                             <Download size={13} /> .txt
                           </button>
@@ -954,11 +1001,7 @@ export default function App() {
                             <button
                               type="button"
                               className="ghost-btn"
-                              onClick={() =>
-                                api
-                                  .downloadExport(activeJob._id, activeJob.title, "zip")
-                                  .catch((err) => setError(err.message))
-                              }
+                              onClick={() => handleDownload(activeJob.title, "zip")}
                             >
                               <Download size={13} /> .zip
                             </button>
@@ -1063,6 +1106,7 @@ export default function App() {
                       aiConfigured={aiReady}
                       isPlaylist={activeJob.videos.length > 1}
                       jumpStartSec={jumpStartSec}
+                      onDownload={handleDownload}
                     />
                   </div>
                 </div>

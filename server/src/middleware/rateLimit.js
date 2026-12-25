@@ -1,11 +1,11 @@
 const buckets = new Map();
 
 /**
- * Simple in-memory sliding-window rate limiter per user (or IP).
+ * Simple in-memory sliding-window rate limiter per user, guest, or IP.
  */
 export function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 30, message } = {}) {
   return (req, res, next) => {
-    const key = req.user?.id || req.ip || "anon";
+    const key = req.user?.id || req.guestId || req.ip || "anon";
     const now = Date.now();
     const cutoff = now - windowMs;
 

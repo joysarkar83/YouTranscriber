@@ -1,5 +1,6 @@
 const BASE = "/api";
 const TOKEN_KEY = "transcriber_token";
+const GUEST_KEY = "transcriber_guest_id";
 const BYOK_KEY = "transcriber_byok";
 
 export function getToken() {
@@ -12,6 +13,18 @@ export function setToken(token) {
   } else {
     localStorage.removeItem(TOKEN_KEY);
   }
+}
+
+export function getGuestId() {
+  let id = localStorage.getItem(GUEST_KEY);
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `guest-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(GUEST_KEY, id);
+  }
+  return id;
 }
 
 export function getByok() {
@@ -38,6 +51,7 @@ function authHeaders(extra = {}) {
   const token = getToken();
   const byok = getByok();
   return {
+    "x-guest-id": getGuestId(),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(byok?.key ? { "x-ai-key": byok.key, "x-ai-provider": byok.provider || "gemini" } : {}),
     ...extra
@@ -62,14 +76,6 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request("/health"),
-  register: (payload) =>
-    request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
-  verifyOtp: (payload) =>
-    request("/auth/verify-otp", { method: "POST", body: JSON.stringify(payload) }),
-  resendOtp: (payload) =>
-    request("/auth/resend-otp", { method: "POST", body: JSON.stringify(payload) }),
-  login: (payload) =>
-    request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   googleLogin: (credential) =>
     request("/auth/google", { method: "POST", body: JSON.stringify({ credential }) }),
   me: () => request("/auth/me"),
@@ -118,7 +124,9 @@ export const api = {
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || "Export failed.");
+      const err = new Error(data.error || "Export failed.");
+      err.status = res.status;
+      throw err;
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

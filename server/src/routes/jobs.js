@@ -1,12 +1,11 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import { requireAuth } from "../middleware/auth.js";
+import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
 import { Job } from "../models/Job.js";
 import { LinkLog } from "../models/LinkLog.js";
 import { Transcript } from "../models/Transcript.js";
 import { answerQuestionOverTranscript, isAiConfigured } from "../services/aiOrganizer.js";
-import { isEmailConfigured } from "../services/emailService.js";
 import {
   cleanupExpiredTranscripts,
   isJobRunning,
@@ -29,6 +28,14 @@ const jobCreateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20 }
 function getMaxPlaylistVideos() {
   const n = Number(process.env.MAX_PLAYLIST_VIDEOS);
   return Number.isFinite(n) && n > 0 ? n : 50;
+}
+
+function getOwnerFilter(req) {
+  return req.user?.id ? { userId: req.user.id } : { guestId: req.guestId };
+}
+
+function getOwnerKey(req) {
+  return req.user?.id ? `user:${req.user.id}` : `guest:${req.guestId}`;
 }
 
 function extractByok(req) {
@@ -81,13 +88,12 @@ router.get("/health", async (_req, res) => {
     ok: true,
     dbConnected: mongoose.connection.readyState === 1,
     aiConfigured: isAiConfigured(),
-    emailConfigured: isEmailConfigured(),
     googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
     ytdlp
   });
 });
 
-// Short-lived single-use SSE ticket endpoint (avoids putting JWT in URL query strings)
+// Short-lived single-use SSE ticket endpoint
 router.get("/jobs/:id/events", async (req, res) => {
   const ticket = String(req.query.ticket || "").trim();
   const session = consumeSseTicket(ticket, req.params.id);
@@ -96,7 +102,11 @@ router.get("/jobs/:id/events", async (req, res) => {
   }
 
   if (!ensureDbConnected(res)) return;
-  const job = await Job.findOne({ _id: req.params.id, userId: session.userId }).select("_id");
+  const ownerQuery = session.ownerKey.startsWith("user:")
+    ? { userId: session.ownerKey.slice(5) }
+    : { guestId: session.ownerKey.slice(6) };
+
+  const job = await Job.findOne({ _id: req.params.id, ...ownerQuery }).select("_id");
   if (!job) {
     return res.status(404).json({ error: "Job not found." });
   }
@@ -120,13 +130,13 @@ router.get("/jobs/:id/events", async (req, res) => {
   });
 });
 
-router.use(requireAuth);
+router.use(optionalAuth);
 
 router.post("/jobs/:id/sse-ticket", async (req, res) => {
   if (!ensureDbConnected(res)) return;
-  const job = await Job.findOne({ _id: req.params.id, userId: req.user.id }).select("_id");
+  const job = await Job.findOne({ _id: req.params.id, ...getOwnerFilter(req) }).select("_id");
   if (!job) return res.status(404).json({ error: "Job not found." });
-  const ticket = createSseTicket({ userId: req.user.id, jobId: job._id });
+  const ticket = createSseTicket({ ownerKey: getOwnerKey(req), jobId: job._id });
   res.json({ ticket });
 });
 
@@ -150,7 +160,7 @@ router.get("/logs", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
     await cleanupExpiredTranscripts();
-    const logs = await LinkLog.find({ userId: req.user.id })
+    const logs = await LinkLog.find(getOwnerFilter(req))
       .sort({ createdAt: -1 })
       .limit(50);
     res.json(logs);
@@ -164,7 +174,7 @@ router.delete("/logs/:id", async (req, res) => {
   try {
     const deleted = await LinkLog.findOneAndDelete({
       _id: req.params.id,
-      userId: req.user.id
+      ...getOwnerFilter(req)
     });
     if (!deleted) return res.status(404).json({ error: "Log entry not found." });
     res.json({ ok: true });
@@ -177,7 +187,7 @@ router.get("/jobs", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
     await cleanupExpiredTranscripts();
-    const jobs = await Job.find({ userId: req.user.id })
+    const jobs = await Job.find(getOwnerFilter(req))
       .sort({ createdAt: -1 })
       .limit(30)
       .select("-videos.rawTranscript -videos.organizedTranscript -videos.sections");
@@ -190,8 +200,9 @@ router.get("/jobs", async (req, res) => {
 router.post("/jobs", jobCreateLimiter, async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
+    const owner = getOwnerFilter(req);
     const activeCount = await Job.countDocuments({
-      userId: req.user.id,
+      ...owner,
       status: { $in: ["pending", "processing"] }
     });
     if (activeCount >= 2) {
@@ -248,7 +259,7 @@ router.post("/jobs", jobCreateLimiter, async (req, res) => {
       : "clean";
 
     const job = await Job.create({
-      userId: req.user.id,
+      ...owner,
       sourceUrl: parsed.normalizedUrl,
       sourceType: sourceData.sourceType || parsed.type,
       title: sourceData.title || "YouTube Transcript",
@@ -272,7 +283,7 @@ router.post("/jobs", jobCreateLimiter, async (req, res) => {
     });
 
     await LinkLog.create({
-      userId: req.user.id,
+      ...owner,
       jobId: job._id,
       sourceUrl: job.sourceUrl,
       sourceType: job.sourceType,
@@ -297,7 +308,7 @@ router.get("/jobs/:id", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
     await cleanupExpiredTranscripts();
-    const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
+    const job = await Job.findOne({ _id: req.params.id, ...getOwnerFilter(req) });
     if (!job) {
       return res.status(404).json({
         error: "Transcript job not found or expired (transcripts are automatically removed 1 hour after completion)."
@@ -313,7 +324,8 @@ router.get("/jobs/:id", async (req, res) => {
   }
 });
 
-router.post("/jobs/:id/pin", async (req, res) => {
+// Saving (Pinning) requires Google Sign-In
+router.post("/jobs/:id/pin", requireAuth, async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
     const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
@@ -354,7 +366,7 @@ router.post("/jobs/:id/ask", async (req, res) => {
     }
 
     const byok = extractByok(req);
-    const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
+    const job = await Job.findOne({ _id: req.params.id, ...getOwnerFilter(req) });
     if (!job) return res.status(404).json({ error: "Job not found or expired." });
 
     const hydrated = await hydrateJobVideos(job);
@@ -391,7 +403,7 @@ router.post("/jobs/:id/ask", async (req, res) => {
 router.post("/jobs/:id/pause", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
-    const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
+    const job = await Job.findOne({ _id: req.params.id, ...getOwnerFilter(req) });
     if (!job) return res.status(404).json({ error: "Job not found." });
 
     const requested = requestPauseJob(job._id);
@@ -408,7 +420,7 @@ router.post("/jobs/:id/pause", async (req, res) => {
 router.post("/jobs/:id/resume", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
-    const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
+    const job = await Job.findOne({ _id: req.params.id, ...getOwnerFilter(req) });
     if (!job) return res.status(404).json({ error: "Job not found." });
 
     for (const v of job.videos) {
@@ -425,7 +437,7 @@ router.post("/jobs/:id/resume", async (req, res) => {
 router.post("/jobs/:id/retry", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
-    const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
+    const job = await Job.findOne({ _id: req.params.id, ...getOwnerFilter(req) });
     if (!job) return res.status(404).json({ error: "Job not found." });
 
     const { videoIds } = req.body || {};
@@ -445,7 +457,8 @@ router.post("/jobs/:id/retry", async (req, res) => {
   }
 });
 
-router.get("/jobs/:id/export", async (req, res) => {
+// Downloading (.md, .txt, .srt, .vtt, .zip) requires Google Sign-In
+router.get("/jobs/:id/export", requireAuth, async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
     const job = await Job.findOne({ _id: req.params.id, userId: req.user.id });
@@ -506,7 +519,7 @@ router.delete("/jobs/:id", async (req, res) => {
   if (!ensureDbConnected(res)) return;
   try {
     requestPauseJob(req.params.id);
-    const deleted = await Job.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+    const deleted = await Job.findOneAndDelete({ _id: req.params.id, ...getOwnerFilter(req) });
     if (!deleted) return res.status(404).json({ error: "Job not found." });
 
     const transcriptIds = deleted.videos.map((v) => v.transcriptId).filter(Boolean);
