@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api, getByok, getToken, setByok, setToken } from "./api/client.js";
 import AuthGate from "./components/AuthGate.jsx";
+import LandingPage from "./components/LandingPage.jsx";
 import TranscriptViewer from "./components/TranscriptViewer.jsx";
 
 const OUTPUT_LANGUAGE_OPTIONS = [
@@ -74,6 +75,7 @@ export default function App() {
   const [health, setHealth] = useState({ dbConnected: true, aiConfigured: false, googleClientId: "" });
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [view, setView] = useState("landing");
   const [authModal, setAuthModal] = useState({ open: false, reason: "" });
 
   const [byokState, setByokState] = useState(() => getByok() || { provider: "gemini", key: "" });
@@ -134,6 +136,7 @@ export default function App() {
         if (h.dbConnected && getToken()) {
           const me = await api.me();
           setUser(me.user);
+          setView("workspace");
         }
       } catch {
         setToken("");
@@ -431,26 +434,49 @@ export default function App() {
     );
   }
 
+  const authModalElement = (
+    <AuthGate
+      open={authModal.open}
+      reason={authModal.reason}
+      dbConnected={health.dbConnected}
+      googleClientId={health.googleClientId}
+      onClose={() => setAuthModal({ open: false, reason: "" })}
+      onAuthenticated={async (u) => {
+        setUser(u);
+        setAuthModal({ open: false, reason: "" });
+        setView("workspace");
+        await loadData();
+        if (activeJob?._id) {
+          api.getJob(activeJob._id).then(setActiveJob).catch(() => {});
+        }
+      }}
+    />
+  );
+
+  if (view === "landing") {
+    return (
+      <>
+        <LandingPage
+          dbConnected={health.dbConnected}
+          onGetStarted={() => setView("workspace")}
+          onOpenLogin={() =>
+            setAuthModal({
+              open: true,
+              reason: "Sign in with Google to access saved transcripts and downloads."
+            })
+          }
+        />
+        {authModalElement}
+      </>
+    );
+  }
+
   return (
     <div className="vanta-canvas workspace-mode">
       <div className="orb orb-violet" />
       <div className="orb orb-cyan" />
 
-      <AuthGate
-        open={authModal.open}
-        reason={authModal.reason}
-        dbConnected={health.dbConnected}
-        googleClientId={health.googleClientId}
-        onClose={() => setAuthModal({ open: false, reason: "" })}
-        onAuthenticated={async (u) => {
-          setUser(u);
-          setAuthModal({ open: false, reason: "" });
-          await loadData();
-          if (activeJob?._id) {
-            api.getJob(activeJob._id).then(setActiveJob).catch(() => {});
-          }
-        }}
-      />
+      {authModalElement}
 
       {/* Floating Glass Nav Pill */}
       <div className="nav-pill-wrap">
@@ -458,7 +484,8 @@ export default function App() {
           <button
             type="button"
             className="brand-lockup"
-            onClick={() => setActiveJob(null)}
+            onClick={() => setView("landing")}
+            title="Back to Landing Page"
           >
             <span className="brand-dot" />
             <span className="wordmark">YouTranscriber</span>
