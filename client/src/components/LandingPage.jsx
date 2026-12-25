@@ -71,7 +71,7 @@ export default function LandingPage({ dbConnected, onGetStarted, onOpenLogin }) 
         <section className="hero-section">
           <div className="hero-kicker stagger-1">
             <span className="dot-emerald dot-pulse" />
-            <span className="mono-label">Vantablack Transcript Studio</span>
+            <span className="mono-label">YouTube Transcript Studio</span>
           </div>
 
           <h1 className="hero-title stagger-2">
@@ -199,14 +199,13 @@ export default function LandingPage({ dbConnected, onGetStarted, onOpenLogin }) 
 
             <div className="footer-dev-info">
               <span className="mono-label">Developer</span>
-              <div className="footer-dev-name">Joy Sarkar</div>
               <div className="footer-dev-links">
                 <a
                   href="https://github.com/joysarkar83/YouTranscriber"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  GitHub Repo
+                  GitHub
                 </a>
                 <span>·</span>
                 <a
