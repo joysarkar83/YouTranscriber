@@ -40,8 +40,17 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [otpStep, setOtpStep] = useState(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const [copiedIde, setCopiedIde] = useState(false);
   const googleBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
   useEffect(() => {
     if (!modalOpen || !googleClientId || !dbConnected) return;
@@ -99,6 +108,8 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
 
   const openAuth = (nextMode) => {
     setMode(nextMode);
+    setOtpStep(null);
+    setOtpCode("");
     setError("");
     setModalOpen(true);
   };
@@ -108,16 +119,71 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
     setError("");
     setLoading(true);
     try {
-      const data =
-        mode === "register"
-          ? await api.register({ name, email, password })
-          : await api.login({ email, password });
+      if (mode === "register") {
+        const data = await api.register({ name, email, password });
+        if (data.requiresVerification) {
+          setOtpStep({
+            email: data.email,
+            info: data.message,
+            devOtp: data.devOtp || ""
+          });
+          setOtpCode("");
+          setCooldown(30);
+        } else if (data.token) {
+          setToken(data.token);
+          onAuthenticated(data.user);
+        }
+      } else {
+        const data = await api.login({ email, password });
+        setToken(data.token);
+        onAuthenticated(data.user);
+      }
+    } catch (err) {
+      if (err.data?.requiresVerification) {
+        setOtpStep({
+          email: err.data.email || email,
+          info: err.message,
+          devOtp: err.data.devOtp || ""
+        });
+        setOtpCode("");
+        setCooldown(30);
+      } else {
+        setError(err.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (!otpStep?.email) return;
+    setError("");
+    setLoading(true);
+    try {
+      const data = await api.verifyOtp({ email: otpStep.email, otp: otpCode.trim() });
       setToken(data.token);
       onAuthenticated(data.user);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpStep?.email || cooldown > 0) return;
+    setError("");
+    try {
+      const data = await api.resendOtp({ email: otpStep.email });
+      setOtpStep((prev) => ({
+        ...prev,
+        info: data.message,
+        devOtp: data.devOtp || ""
+      }));
+      setCooldown(30);
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -148,7 +214,7 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
               Preview
             </a>
             <button type="button" className="nav-link" onClick={() => openAuth("login")}>
-              Sign In
+              Log In
             </button>
           </div>
 
@@ -165,7 +231,7 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
         <section className="hero-section">
           <div className="hero-kicker stagger-1">
             <span className="dot-emerald dot-pulse" />
-            <span className="mono-label">Vantablack Transcript Studio</span>
+            <span className="mono-label">Your Native Transcript Studio</span>
           </div>
 
           <h1 className="hero-title stagger-2">
@@ -188,7 +254,7 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
               </button>
             </div>
             <button type="button" className="hero-link-btn" onClick={() => openAuth("login")}>
-              Sign In →
+              Log In ➜
             </button>
           </div>
         </section>
@@ -282,49 +348,57 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
       {/* Footer */}
       <footer className="vanta-footer">
         <div className="footer-inner">
-          <div className="footer-top">
+          <div className="footer-dev-row">
             <div>
               <div className="footer-wordmark">YouTranscriber</div>
               <p className="feature-desc">
-                Precision YouTube transcript extraction, translation, and study organization.
+                Turn any YouTube video or playlist into clean, organized study notes.
               </p>
             </div>
-            <div className="footer-col">
-              <h5 className="mono-label">Pipeline</h5>
-              <ul>
-                <li>yt-dlp Captions</li>
-                <li>Whisper Fallback</li>
-                <li>1-Hour Cache TTL</li>
-              </ul>
-            </div>
-            <div className="footer-col">
-              <h5 className="mono-label">Intelligence</h5>
-              <ul>
-                <li>Gemini 2.5 Flash</li>
-                <li>Groq Llama 3.3</li>
-                <li>Top-K Playlist Q&A</li>
-              </ul>
-            </div>
-            <div className="footer-col">
-              <h5 className="mono-label">Exports</h5>
-              <ul>
-                <li>Markdown (.md)</li>
-                <li>Subtitles (.srt / .vtt)</li>
-                <li>Batch Archive (.zip)</li>
-              </ul>
-            </div>
-            <div className="footer-col">
-              <h5 className="mono-label">Security</h5>
-              <ul>
-                <li>JWT Auth</li>
-                <li>SSE Single-Use Tickets</li>
-                <li>Session BYOK Keys</li>
-              </ul>
+
+            <div className="footer-dev-info">
+              <span className="mono-label">Developer</span>
+              <div className="footer-dev-name">Joy Sarkar</div>
+              <div className="footer-dev-links">
+                <a
+                  href="https://github.com/joysarkar83/YouTranscriber"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  GitHub
+                </a>
+                <span>·</span>
+                <a
+                  href="https://heyjoysarkar.vercel.app/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Portfolio
+                </a>
+                <span>·</span>
+                <a
+                  href="https://www.linkedin.com/in/joy-sarkar-169059306/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  LinkedIn
+                </a>
+                <span>·</span>
+                <a
+                  href="https://x.com/whotfizjay"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  X
+                </a>
+                <span>·</span>
+                <a href="mailto:joysarkar0538@gmail.com">Email</a>
+              </div>
             </div>
           </div>
 
           <div className="footer-bottom">
-            <span>© {new Date().getFullYear()} YouTranscriber. Built for focused study.</span>
+            <span>© {new Date().getFullYear()} YouTranscriber · Joy Sarkar</span>
             <span className="status-operational">
               <span
                 className={`dot-emerald ${dbConnected ? "dot-pulse" : ""}`}
@@ -342,8 +416,16 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
           <div className="glass-card auth-modal" onClick={(e) => e.stopPropagation()}>
             <div className="auth-modal-head">
               <div>
-                <span className="mono-label">Access Studio</span>
-                <h2>{mode === "register" ? "Create Account" : "Welcome Back"}</h2>
+                <span className="mono-label">
+                  {otpStep ? "Email Verification" : "Access Studio"}
+                </span>
+                <h2>
+                  {otpStep
+                    ? "Enter 6-Digit Code"
+                    : mode === "register"
+                      ? "Create Account"
+                      : "Welcome Back"}
+                </h2>
               </div>
               <button type="button" className="icon-btn" onClick={() => setModalOpen(false)}>
                 <X size={18} />
@@ -357,102 +439,174 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
               </div>
             )}
 
-            <div className="auth-tabs">
-              <button
-                type="button"
-                className={mode === "login" ? "active" : ""}
-                onClick={() => {
-                  setMode("login");
-                  setError("");
-                }}
-              >
-                <LogIn size={14} /> Sign In
-              </button>
-              <button
-                type="button"
-                className={mode === "register" ? "active" : ""}
-                onClick={() => {
-                  setMode("register");
-                  setError("");
-                }}
-              >
-                <UserPlus size={14} /> Create Account
-              </button>
-            </div>
+            {otpStep ? (
+              <form onSubmit={handleVerifyOtp} className="vanta-form">
+                <p className="feature-desc" style={{ marginBottom: 4 }}>
+                  {otpStep.info} (<strong>{otpStep.email}</strong>)
+                </p>
+                {otpStep.devOtp && (
+                  <div className="mono-chip violet" style={{ alignSelf: "flex-start" }}>
+                    DEV CODE: {otpStep.devOtp}
+                  </div>
+                )}
 
-            {googleClientId && dbConnected && (
-              <>
-                <div className="google-btn-slot" ref={googleBtnRef} />
-                <div className="auth-divider">
-                  <span className="mono-label">or continue with email</span>
-                </div>
-              </>
-            )}
-
-            <form onSubmit={handleSubmit} className="vanta-form">
-              {mode === "register" && (
                 <label className="vanta-field">
-                  <span className="mono-label">Name</span>
+                  <span className="mono-label">Verification Code</span>
                   <input
                     type="text"
-                    className="vanta-input"
-                    placeholder="Your name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    className="vanta-input otp-input"
+                    placeholder="000000"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     required
+                    autoFocus
                   />
                 </label>
-              )}
 
-              <label className="vanta-field">
-                <span className="mono-label">Email</span>
-                <input
-                  type="email"
-                  className="vanta-input"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </label>
+                {error && (
+                  <div className="error-banner">
+                    <AlertCircle size={15} /> {error}
+                  </div>
+                )}
 
-              <label className="vanta-field">
-                <span className="mono-label">Password</span>
-                <input
-                  type="password"
-                  className="vanta-input"
-                  placeholder={mode === "register" ? "At least 6 characters" : "Your password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  minLength={mode === "register" ? 6 : 1}
-                  required
-                />
-              </label>
-
-              {error && (
-                <div className="error-banner">
-                  <AlertCircle size={15} /> {error}
+                <div className="shiny-btn-wrap" style={{ width: "100%", marginTop: 4 }}>
+                  <button
+                    type="submit"
+                    className="shiny-btn-inner"
+                    style={{ width: "100%", justifyContent: "center" }}
+                    disabled={loading || otpCode.length !== 6}
+                  >
+                    {loading ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+                    Verify & Continue
+                  </button>
                 </div>
-              )}
 
-              <div className="shiny-btn-wrap" style={{ width: "100%", marginTop: 6 }}>
-                <button
-                  type="submit"
-                  className="shiny-btn-inner"
-                  style={{ width: "100%", justifyContent: "center" }}
-                  disabled={loading || !dbConnected}
-                >
-                  {loading ? (
-                    <Loader2 size={15} className="spin" />
-                  ) : mode === "register" ? (
-                    <UserPlus size={15} />
-                  ) : (
-                    <LogIn size={15} />
+                <div className="job-mini-foot" style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="hero-link-btn"
+                    style={{ padding: 0, fontSize: 12.5 }}
+                    onClick={() => {
+                      setOtpStep(null);
+                      setError("");
+                    }}
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="button"
+                    className="hero-link-btn"
+                    style={{ padding: 0, fontSize: 12.5 }}
+                    disabled={cooldown > 0}
+                    onClick={handleResendOtp}
+                  >
+                    {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend Code"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="auth-tabs">
+                  <button
+                    type="button"
+                    className={mode === "login" ? "active" : ""}
+                    onClick={() => {
+                      setMode("login");
+                      setError("");
+                    }}
+                  >
+                    <LogIn size={14} /> Log In
+                  </button>
+                  <button
+                    type="button"
+                    className={mode === "register" ? "active" : ""}
+                    onClick={() => {
+                      setMode("register");
+                      setError("");
+                    }}
+                  >
+                    <UserPlus size={14} /> Create Account
+                  </button>
+                </div>
+
+                {googleClientId && dbConnected && (
+                  <>
+                    <div className="google-btn-slot" ref={googleBtnRef} />
+                    <div className="auth-divider">
+                      <span className="mono-label">or continue with email</span>
+                    </div>
+                  </>
+                )}
+
+                <form onSubmit={handleSubmit} className="vanta-form">
+                  {mode === "register" && (
+                    <label className="vanta-field">
+                      <span className="mono-label">Name</span>
+                      <input
+                        type="text"
+                        className="vanta-input"
+                        placeholder="Your name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        required
+                      />
+                    </label>
                   )}
-                  {mode === "register" ? "Create Account" : "Sign In"}
-                </button>
-              </div>
-            </form>
+
+                  <label className="vanta-field">
+                    <span className="mono-label">Email</span>
+                    <input
+                      type="email"
+                      className="vanta-input"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </label>
+
+                  <label className="vanta-field">
+                    <span className="mono-label">Password</span>
+                    <input
+                      type="password"
+                      className="vanta-input"
+                      placeholder={mode === "register" ? "At least 6 characters" : "Your password"}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      minLength={mode === "register" ? 6 : 1}
+                      required
+                    />
+                  </label>
+
+                  {error && (
+                    <div className="error-banner">
+                      <AlertCircle size={15} /> {error}
+                    </div>
+                  )}
+
+                  <div className="shiny-btn-wrap" style={{ width: "100%", marginTop: 6 }}>
+                    <button
+                      type="submit"
+                      className="shiny-btn-inner"
+                      style={{ width: "100%", justifyContent: "center" }}
+                      disabled={loading || !dbConnected}
+                    >
+                      {loading ? (
+                        <Loader2 size={15} className="spin" />
+                      ) : mode === "register" ? (
+                        <UserPlus size={15} />
+                      ) : (
+                        <LogIn size={15} />
+                      )}
+                      {mode === "register" ? "Create Account" : "Log In"}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}

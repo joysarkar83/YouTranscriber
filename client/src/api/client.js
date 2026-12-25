@@ -54,6 +54,7 @@ async function request(path, options = {}) {
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -63,6 +64,10 @@ export const api = {
   health: () => request("/health"),
   register: (payload) =>
     request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  verifyOtp: (payload) =>
+    request("/auth/verify-otp", { method: "POST", body: JSON.stringify(payload) }),
+  resendOtp: (payload) =>
+    request("/auth/resend-otp", { method: "POST", body: JSON.stringify(payload) }),
   login: (payload) =>
     request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   googleLogin: (credential) =>

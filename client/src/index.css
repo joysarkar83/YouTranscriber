@@ -314,8 +314,8 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 320px;
-  height: 320px;
+  width: 600px;
+  height: 600px;
   background: conic-gradient(from 0deg, transparent 0%, #8b5cf6 40%, #06b6d4 50%, transparent 60%);
   transform: translate(-50%, -50%) rotate(0deg);
   animation: shinyRotate 4s linear infinite;
@@ -1637,4 +1637,60 @@ body {
   flex: 1;
   height: 1px;
   background: var(--border-subtle);
+}
+
+.footer-dev-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 24px;
+  padding-bottom: 32px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.footer-dev-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .footer-dev-info {
+    text-align: left;
+  }
+}
+
+.footer-dev-name {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.footer-dev-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.footer-dev-links a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: color 0.2s var(--ease-tech);
+}
+
+.footer-dev-links a:hover {
+  color: var(--text-primary);
+}
+
+.otp-input {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  letter-spacing: 0.45em;
+  text-align: center;
+  padding: 14px 16px;
 }
