@@ -45,6 +45,8 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
   const [cooldown, setCooldown] = useState(0);
   const [copiedIde, setCopiedIde] = useState(false);
   const googleBtnRef = useRef(null);
+  const onAuthRef = useRef(onAuthenticated);
+  onAuthRef.current = onAuthenticated;
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -58,23 +60,26 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
     let cancelled = false;
     const renderGoogleButton = () => {
       if (cancelled || !window.google?.accounts?.id || !googleBtnRef.current) return;
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: async (response) => {
-          if (!response?.credential) return;
-          setError("");
-          setLoading(true);
-          try {
-            const data = await api.googleLogin(response.credential);
-            setToken(data.token);
-            onAuthenticated(data.user);
-          } catch (err) {
-            setError(err.message);
-          } finally {
-            setLoading(false);
+      if (!window.__gsiInitialized) {
+        window.__gsiInitialized = true;
+        window.google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: async (response) => {
+            if (!response?.credential) return;
+            setError("");
+            setLoading(true);
+            try {
+              const data = await api.googleLogin(response.credential);
+              setToken(data.token);
+              onAuthRef.current(data.user);
+            } catch (err) {
+              setError(err.message);
+            } finally {
+              setLoading(false);
+            }
           }
-        }
-      });
+        });
+      }
       googleBtnRef.current.innerHTML = "";
       window.google.accounts.id.renderButton(googleBtnRef.current, {
         theme: "filled_black",
@@ -104,7 +109,7 @@ export default function AuthGate({ dbConnected, googleClientId, onAuthenticated 
     return () => {
       cancelled = true;
     };
-  }, [modalOpen, googleClientId, dbConnected, onAuthenticated]);
+  }, [modalOpen, googleClientId, dbConnected]);
 
   const openAuth = (nextMode) => {
     setMode(nextMode);
