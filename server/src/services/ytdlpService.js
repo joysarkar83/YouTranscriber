@@ -17,11 +17,19 @@ function getCommonYtDlpArgs() {
   const cookiesFile = process.env.YTDLP_COOKIES_FILE?.trim();
   const cookiesBrowser = process.env.YTDLP_COOKIES_FROM_BROWSER?.trim();
   const jsRuntime = process.env.YTDLP_JS_RUNTIME?.trim();
+  const proxy = process.env.YTDLP_PROXY?.trim();
 
   if (cookiesFile) args.push("--cookies", cookiesFile);
   else if (cookiesBrowser) args.push("--cookies-from-browser", cookiesBrowser);
 
   if (jsRuntime) args.push("--js-runtimes", jsRuntime);
+  if (proxy) {
+    const proxies = proxy.split(",").map((p) => p.trim()).filter(Boolean);
+    if (proxies.length > 0) {
+      const chosen = proxies[Math.floor(Math.random() * proxies.length)];
+      args.push("--proxy", chosen);
+    }
+  }
   return args;
 }
 

@@ -90,7 +90,7 @@ export default function LandingPage({ dbConnected, onGetStarted, onOpenLogin }) 
               </button>
             </div>
             <button type="button" className="hero-link-btn" onClick={onOpenLogin}>
-              Log In →
+              Log In ➜
             </button>
           </div>
         </section>
